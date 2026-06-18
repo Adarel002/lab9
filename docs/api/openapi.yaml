@@ -1,0 +1,476 @@
+openapi: 3.0.3
+info:
+  title: Ticket Booking API
+  description: >
+    Контрактна специфікація REST API сервісу для бронювання квитків на заходи.
+    API є внутрішнім (internal) і використовується SPA-клієнтом (frontend),
+    а також мобільним застосунком. API реалізує функціональні вимоги FR-01–FR-05,
+    визначені в SSD (docs/architecture/SSD.md), та відповідає архітектурі
+    мікросервісів, описаній у SDD (docs/architecture/SDD.md): Auth Service,
+    Event Catalog Service, Booking Service, Payment Service — об'єднані через
+    єдиний API Gateway.
+  version: 1.0.0
+  contact:
+    name: Команда розробки Ticket Booking
+servers:
+  - url: https://api.ticket-booking.example.com/v1
+    description: Production
+  - url: https://staging-api.ticket-booking.example.com/v1
+    description: Staging
+
+tags:
+  - name: Auth
+    description: Реєстрація та автентифікація користувачів (FR-01)
+  - name: Events
+    description: Каталог подій та пошук (FR-02)
+  - name: Bookings
+    description: Резервування та скасування квитків (FR-03, FR-05)
+  - name: Payments
+    description: Інтеграція з платіжним шлюзом (FR-04)
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Реєстрація нового користувача
+      description: Створює облікового запису користувача (FR-01).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Користувача успішно зареєстровано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Користувач з таким email вже існує
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Автентифікація користувача
+      description: Виконує логін та повертає пару JWT токенів (FR-01).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успішна автентифікація
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /events:
+    get:
+      tags: [Events]
+      summary: Отримати список доступних подій
+      description: >
+        Повертає перелік подій з можливістю фільтрації за категорією та
+        діапазоном дат (FR-02). Відповідає ендпоінту GET /v1/events із SDD.
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Фільтр за типом події (концерт, театр тощо)
+          schema:
+            type: string
+            example: concert
+        - name: start_date
+          in: query
+          required: false
+          description: Початок діапазону дат (ISO 8601)
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          required: false
+          description: Кінець діапазону дат (ISO 8601)
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Список подій
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+                  page:
+                    type: integer
+                  total:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /events/{id}:
+    get:
+      tags: [Events]
+      summary: Отримати подію за ідентифікатором
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Подію знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /bookings:
+    post:
+      tags: [Bookings]
+      summary: Створити бронювання
+      description: >
+        Створює тимчасове резервування квитків на 15 хвилин (FR-03).
+        Потребує авторизації через JWT (Bearer). Відповідає ендпоінту
+        POST /v1/bookings із SDD.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Бронювання створено, статус "pending"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Місця вже зарезервовано іншим користувачем
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /bookings/{id}:
+    get:
+      tags: [Bookings]
+      summary: Отримати бронювання за ідентифікатором
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Бронювання знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Bookings]
+      summary: Оновити статус бронювання
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookingRequest'
+      responses:
+        '200':
+          description: Бронювання оновлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [Bookings]
+      summary: Скасувати бронювання
+      description: >
+        Скасовує бронювання та повертає квитки у вільний продаж (FR-05).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '204':
+          description: Бронювання скасовано
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments:
+    post:
+      tags: [Payments]
+      summary: Провести оплату бронювання
+      description: >
+        Передає токенізовані платіжні дані до зовнішнього платіжного
+        шлюзу для підтвердження бронювання (FR-04). Система не зберігає
+        номери карток клієнтів.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '200':
+          description: Оплату успішно проведено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '402':
+          description: Платіжний шлюз відхилив транзакцію
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    EventId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    BookingId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+        full_name:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        full_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 3600
+
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+          example: concert
+        date:
+          type: string
+          format: date-time
+        venue:
+          type: string
+        available_seats:
+          type: integer
+
+    CreateBookingRequest:
+      type: object
+      required: [event_id, seat_ids]
+      properties:
+        event_id:
+          type: string
+        seat_ids:
+          type: array
+          items:
+            type: string
+          minItems: 1
+
+    UpdateBookingRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [confirmed, cancelled]
+
+    Booking:
+      type: object
+      properties:
+        id:
+          type: string
+        event_id:
+          type: string
+        user_id:
+          type: string
+        seat_ids:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [pending, confirmed, cancelled, expired]
+          description: >
+            "pending" дійсний 15 хвилин (див. SSD, розділ "Обмеження та
+            припущення"); після таймауту автоматично переходить у "expired".
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    PaymentRequest:
+      type: object
+      required: [booking_id, payment_token]
+      properties:
+        booking_id:
+          type: string
+        payment_token:
+          type: string
+          description: Токен, отриманий від платіжного провайдера (картка не передається напряму)
+
+    PaymentResponse:
+      type: object
+      properties:
+        transaction_id:
+          type: string
+        booking_id:
+          type: string
+        status:
+          type: string
+          enum: [success, failed]
+        amount:
+          type: number
+          format: float
+        currency:
+          type: string
+          example: UAH
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Некоректні дані запиту
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Відсутній або недійсний JWT токен
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не знайдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

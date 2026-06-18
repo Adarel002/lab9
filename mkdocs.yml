@@ -1,0 +1,21 @@
+site_name: Ticket Booking API Documentation
+theme:
+  name: material
+
+nav:
+  - Головна: README.md
+  - Архітектура:
+    - Вимоги (SSD): architecture/SSD.md
+    - Дизайн (SDD): architecture/SDD.md
+    - Інфраструктура (ISD): architecture/ISD.md
+  - Забезпечення якості:
+    - Стратегія тестування: quality/test-strategy.md
+    - Матриця простежуваності: quality/traceability-matrix.md
+  - API та UI документація:
+    - API як контракт: api/api-contract.md
+    - OpenAPI специфікація: api/openapi.yaml
+    - Swagger: api/swagger.md
+    - Storybook (UI): ui/storybook.md
+    - CI/CD документації: ci-cd-docs.md
+    - Definition of Done: definition-of-done.md
+    - Контрольні питання: control-questions.md
